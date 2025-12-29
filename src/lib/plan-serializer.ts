@@ -11,13 +11,11 @@ export function featureToPlanItem(feature: any): PlanItem {
   if (feature.properties?.type) {
     type = feature.properties.type
     const people: AssetType[] = [
-      'guard',
       'supervisor',
       'post',
       'gate',
       'cone',
       'barricade',
-      'camera',
       'entrance',
       'exit',
       'parking',
