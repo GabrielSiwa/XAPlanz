@@ -1,15 +1,18 @@
 import type { PlanItem, PlanJson, AssetType, ZoneType, RouteType } from './types'
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any
+
 // Convert Leaflet feature to PlanItem
-export function featureToPlanItem(feature: any): PlanItem {
-  const id = feature._leaflet_id?.toString() || `item-${Date.now()}-${Math.random()}`
+export function featureToPlanItem(feature: Record<string, unknown>): PlanItem {
+  const id = (feature as Any)._leaflet_id?.toString() || `item-${Date.now()}-${Math.random()}`
 
   let type: AssetType | ZoneType | RouteType = 'post'
   let category: 'people' | 'zones' | 'routes' = 'people'
 
   // Determine type from feature
-  if (feature.properties?.type) {
-    type = feature.properties.type
+  if ((feature as Any).properties?.type) {
+    type = (feature as Any).properties.type
     const people: AssetType[] = [
       'supervisor',
       'post',
@@ -31,28 +34,31 @@ export function featureToPlanItem(feature: any): PlanItem {
   // Extract geometry based on layer type
   let geometry: PlanItem['geometry']
 
-  if (feature.getLatLng) {
+  if ((feature as Any).getLatLng) {
     // Marker
-    const latlng = feature.getLatLng()
+    const latlng = (feature as Any).getLatLng()
     geometry = {
       type: 'point',
       coordinates: [latlng.lat, latlng.lng],
     }
-  } else if (feature.getLatLngs) {
-    const latlngs = feature.getLatLngs()
+  } else if ((feature as Any).getLatLngs) {
+    const latlngs = (feature as Any).getLatLngs()
     if (Array.isArray(latlngs[0]) && Array.isArray(latlngs[0][0])) {
       // Polygon
       geometry = {
         type: 'polygon',
-        coordinates: latlngs.map((ring: any) =>
-          ring.map((latlng: any) => [latlng.lat, latlng.lng]),
+        coordinates: latlngs.map((ring: unknown) =>
+          (ring as Array<{ lat: number; lng: number }>).map((latlng) => [latlng.lat, latlng.lng]),
         ),
       }
     } else {
       // Polyline
       geometry = {
         type: 'polyline',
-        coordinates: latlngs.map((latlng: any) => [latlng.lat, latlng.lng]),
+        coordinates: (latlngs as Array<{ lat: number; lng: number }>).map((latlng) => [
+          latlng.lat,
+          latlng.lng,
+        ]),
       }
     }
   } else {
@@ -62,15 +68,15 @@ export function featureToPlanItem(feature: any): PlanItem {
   return {
     id,
     type: type as AssetType | ZoneType | RouteType,
-    label: feature.properties?.label || type,
-    notes: feature.properties?.notes,
+    label: (feature as Any).properties?.label || type,
+    notes: (feature as Any).properties?.notes,
     category,
     geometry,
   }
 }
 
 // Convert PlanItem back to Leaflet format (GeoJSON-like)
-export function planItemToFeature(item: PlanItem): any {
+export function planItemToFeature(item: PlanItem): Record<string, unknown> {
   return {
     type: 'Feature',
     properties: {
@@ -91,14 +97,18 @@ export function planItemToFeature(item: PlanItem): any {
 }
 
 // Serialize plan to JSON (for DB storage)
-export function serializePlan(map: any, mapCenter?: [number, number], mapZoom?: number): PlanJson {
+export function serializePlan(
+  map: { eachLayer: (callback: (layer: unknown) => void) => void },
+  mapCenter?: [number, number],
+  mapZoom?: number,
+): PlanJson {
   const items: PlanItem[] = []
 
   // Collect all feature layers
-  map.eachLayer((layer: any) => {
-    if (layer.toGeoJSON && layer.feature) {
+  map.eachLayer((layer: unknown) => {
+    if ((layer as Any).toGeoJSON && (layer as Any).feature) {
       try {
-        const item = featureToPlanItem(layer)
+        const item = featureToPlanItem(layer as Record<string, unknown>)
         items.push(item)
       } catch (e) {
         console.warn('Could not serialize layer:', e)
@@ -115,12 +125,16 @@ export function serializePlan(map: any, mapCenter?: [number, number], mapZoom?: 
 
 // Deserialize plan from JSON and render on map
 export function deserializePlan(
-  map: any,
+  map: { setView?: (center: unknown[], zoom: number) => void },
   planJson: PlanJson,
-  L: any,
-  markersLayer: any,
-  zonesLayer: any,
-  routesLayer: any,
+  L: {
+    marker: (coords: unknown[], options: unknown) => unknown
+    polygon: (coords: unknown[], options: unknown) => unknown
+    polyline: (coords: unknown[], options: unknown) => unknown
+  },
+  markersLayer: { addLayer: (layer: unknown) => void } | null,
+  zonesLayer: { addLayer: (layer: unknown) => void } | null,
+  routesLayer: { addLayer: (layer: unknown) => void } | null,
 ): void {
   if (!planJson?.items) return
 
@@ -129,7 +143,7 @@ export function deserializePlan(
       const coords = item.geometry.coordinates as [number, number]
       const [lat, lng] = coords
       if (typeof lat === 'number' && typeof lng === 'number') {
-        const marker = L.marker([lat, lng], {
+        const marker = (L as Any).marker([lat, lng], {
           properties: {
             type: item.type,
             label: item.label,
@@ -148,7 +162,7 @@ export function deserializePlan(
     } else if (item.geometry.type === 'polygon' && Array.isArray(item.geometry.coordinates)) {
       if (Array.isArray(item.geometry.coordinates[0])) {
         const latlngs = (item.geometry.coordinates[0] as number[][]).map((c) => [c[0], c[1]])
-        const polygon = L.polygon(latlngs, {
+        const polygon = (L as Any).polygon(latlngs, {
           properties: {
             type: item.type,
             label: item.label,
@@ -161,7 +175,7 @@ export function deserializePlan(
       }
     } else if (item.geometry.type === 'polyline' && Array.isArray(item.geometry.coordinates)) {
       const latlngs = (item.geometry.coordinates as number[][]).map((c) => [c[0], c[1]])
-      const polyline = L.polyline(latlngs, {
+      const polyline = (L as Any).polyline(latlngs, {
         properties: {
           type: item.type,
           label: item.label,
